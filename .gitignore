@@ -3,3 +3,8 @@ vector_db/
 __pycache__/
 *.pyc
 .venv/
+*.pdf
+*.txt
+IBM_*.py
+main.py
+pdf_combine

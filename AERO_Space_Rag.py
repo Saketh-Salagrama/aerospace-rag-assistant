@@ -1,18 +1,22 @@
 import streamlit as st
 import os
-os.environ["OPENAI_API_KEY"] = "dummy"  # tricks RAGAS into not complaining
-
+from langchain_community.embeddings import HuggingFaceEmbeddings
+from openai import OpenAI
+from ragas.llms import llm_factory
+from ragas.embeddings import embedding_factory
 from datasets import Dataset
 from ragas import evaluate
-from ragas.metrics import faithfulness, answer_relevancy, context_precision
-from ragas.llms import LangchainLLMWrapper
+from ragas.metrics import faithfulness, answer_relevancy
 from ragas.embeddings import LangchainEmbeddingsWrapper
 from langchain_community.document_loaders import PyPDFDirectoryLoader
 from langchain_ollama import OllamaLLM, ChatOllama, OllamaEmbeddings
 from langchain_text_splitters import CharacterTextSplitter, RecursiveCharacterTextSplitter
 from langchain_community.vectorstores import FAISS
 from langchain_classic.chains import RetrievalQA
-
+ollama_client = OpenAI(
+    api_key="ollama",                    
+    base_url="http://localhost:11434/v1"
+)
 dir_path = "vector_db"
 dir_data = "data/"
 st.title("RAG for AeroSpace")
@@ -25,10 +29,9 @@ def embeds_load():
     return OllamaEmbeddings(model="nomic-embed-text")
 embeds =embeds_load()
 ragas_chat   = ChatOllama(model="llama3.2")
-ragas_llm    = LangchainLLMWrapper(ragas_chat)
-ragas_embeds = LangchainEmbeddingsWrapper(embeds)
-
-
+ragas_llm    = llm_factory("phi3", provider="openai", client=ollama_client)
+Lc_embeds = HuggingFaceEmbeddings(model_name="BAAI/bge-small-en-v1.5")
+ragas_embeds = LangchainEmbeddingsWrapper(Lc_embeds)
 @st.cache_resource
 def load_vector_db():
     if os.path.exists(dir_path):
@@ -48,7 +51,6 @@ def load_vector_db():
             return dbs
 
 vector_dbs = load_vector_db()
-
 chain = RetrievalQA.from_chain_type(
     llm = my_llm,
     retriever = vector_dbs.as_retriever(),
@@ -70,11 +72,8 @@ if x:
     "contexts" : [contexts]}
     ragas_dataset = Dataset.from_dict(test_data)
     metrics = [faithfulness, answer_relevancy]
-    for metric in metrics:
-         metric.llm = ragas_llm
-         metric.embeddings = ragas_embeds
         
-    score = evaluate(ragas_dataset, metrics=metrics)
+    score = evaluate(ragas_dataset, metrics=metrics, llm=ragas_llm, embeddings=ragas_embeds, raise_exceptions=True)
     col1, col2 = st.columns(2)
     faith_score     = score['faithfulness']
     relevancy_score = score['answer_relevancy']
